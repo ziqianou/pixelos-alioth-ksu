@@ -1,15 +1,15 @@
 # PixelOS alioth KernelSU 内核
 
-给 Xiaomi Redmi K40 / POCO F3 / Mi 11X（`alioth`）的 **PixelOS 17（20261112）** 打一个
+给 Xiaomi Redmi K40 / POCO F3 / Mi 11X（`alioth`）的 **PixelOS 17（20261128）** 打一个
 带 **KernelSU-Next + SUSFS** 的内核，并重打包成可直接 `fastboot flash boot` 的镜像。
 
 构建全部在 **GitHub Actions** 完成，本地不需要 Android 构建环境。
 
 - 仓库：`ziqianou/pixelos-alioth-ksu`
-- ROM：`PixelOS_alioth-17.0-20261112-0826.zip`（`ro.custom.version` 为
-  `PixelOS_alioth-17.0-20261112-0822`）
-- 内核：`4.19.325-cip136-st20-perf-gf914d0b24613`
-  `#1 SMP PREEMPT Thu Nov 12 09:32:12 CET 2026`
+- ROM：`PixelOS_alioth-17.0-20261128-1319.zip`（`ro.custom.version` 为
+  `PixelOS_alioth-17.0-20261128-1319`）
+- 内核：`4.19.325-cip136-st20-perf-gcffc64d0d561`
+  `#1 SMP PREEMPT Sat Nov 28 14:22:56 CET 2026`
 - Root：KernelSU-Next 3.4.2；隐藏：SUSFS v2.3.0
 - 加固：LTO + CFI + SHADOW_CALL_STACK（与官方内核一致）
 
@@ -28,8 +28,8 @@ gh run watch --repo ziqianou/pixelos-alioth-ksu
 
 | 输入 | 默认值 | 说明 |
 | --- | --- | --- |
-| `rom_url` | `…/PixelOS_alioth-17.0-20261112-0826.zip` | 用于提取 stock `boot.img` |
-| `kernel_src_url` | `…/archive/f914d0b2461….tar.gz` | stock 内核源码 tarball |
+| `rom_url` | `…/PixelOS_alioth-17.0-20261128-1319.zip` | 用于提取 stock `boot.img` |
+| `kernel_src_url` | `…/archive/cffc64d0d561….tar.gz` | stock 内核源码 tarball |
 | `jobs` | `4` | `make -j` 并行度 |
 
 一次完整构建约 **24 分钟**（`Build Image` 约 14 分钟，ccache 命中约 45%）。
@@ -80,18 +80,18 @@ adb shell 'su -c "cat /data/adb/modules/susfs4ksu/module.prop" | head -3'
 
 ### 源码与二进制对齐
 
-官方 20261112 的内核源码就是公开的 `PixelOS-Devices/android_kernel_xiaomi_sm8250`。
+官方 20261128 的内核源码就是公开的 `PixelOS-Devices/android_kernel_xiaomi_sm8250`。
 仓库固定到与 ROM 对应的提交：
 
 ```
-f914d0b2461384fb80680ca7ebc8ec54df0a28a1
+cffc64d0d5616c2f3ac1389de308b4d5f2b3f0dc
 ```
 
 三层对齐决定了 `/vendor/lib/modules` 能不能加载：
 
 | 层 | 做法 |
 | --- | --- |
-| vermagic | 覆盖 `localversion-cip/-st` 为 `-cip136`/`-st20`，并在 fragment 里固定 `CONFIG_LOCALVERSION="-perf-gf914d0b24613"`、关掉 `LOCALVERSION_AUTO`（tarball 没有 `.git`，否则会自动追加 `+`） |
+| vermagic | 覆盖 `localversion-cip/-st` 为 `-cip136`/`-st20`，并在 fragment 里固定 `CONFIG_LOCALVERSION="-perf-gcffc64d0d561"`、关掉 `LOCALVERSION_AUTO`（tarball 没有 `.git`，否则会自动追加 `+`） |
 | 配置 | 直接使用从 shipped `boot.img` 用 `scripts/extract-ikconfig` 提取的 `config/device.config` |
 | 工具链 | AOSP prebuilt **`clang-r547379`（clang 20.0.0）**，与维护者 `build.sh` 一致 |
 
@@ -108,7 +108,7 @@ f914d0b2461384fb80680ca7ebc8ec54df0a28a1
 CONFIG_KSU=y
 CONFIG_KSU_MANUAL_HOOK=y
 CONFIG_KSU_SUSFS=y
-CONFIG_LOCALVERSION="-perf-gf914d0b24613"
+CONFIG_LOCALVERSION="-perf-gcffc64d0d561"
 # CONFIG_LOCALVERSION_AUTO is not set
 CONFIG_KSU_SUSFS_SUS_OVERLAYFS=y     # 让 overlay 挂载对非 root 呈现底层 fs
 ```
@@ -124,7 +124,7 @@ LTO / CFI / SHADOW_CALL_STACK / `FRAME_WARN=4096` 全部沿用 shipped 值。
 | `patches/memcg-lru-size-warn.patch` | 4.19 的 `lru_size` 调试检查改成 `pr_warn`，避免每次开机 taint（bit 9） |
 | `patches/ksu-avc-spoof-hook.patch` | 让 `slow_avc_audit` 把 tsid 传给 KSU，`avc_spoof` 才生效 |
 | `patches/no-cpu-taint.patch` | Qualcomm 的 big.LITTLE 特性表每次开机都会打 `TAINT_CPU_OUT_OF_SPEC`（`tainted=4`）并在 dmesg 留 warning；补丁去掉这两者 |
-| `patches/nf-queue-skb-dev-ip-guard.patch` | f914d0b 自带的 CIP `skb_dev` 回移只对 bridge 包有意义；IP LOCAL_OUT 重传包的 `skb->dev` 可能是上一次发送的设备，网络切换后 `dev_hold()` 会 panic。只在 `NFPROTO_BRIDGE` 时保存/持有 |
+| `patches/nf-queue-skb-dev-ip-guard.patch` | cffc64d0d561 自带的 CIP `skb_dev` 回移只对 bridge 包有意义；IP LOCAL_OUT 重传包的 `skb->dev` 可能是上一次发送的设备，网络切换后 `dev_hold()` 会 panic。只在 `NFPROTO_BRIDGE` 时保存/持有 |
 | `patches/cap-checkpoint-restore.patch` | 历史补丁，stock 源码已自带，**workflow 不应用** |
 
 `SUS_OVERLAYFS` 的 Kconfig 定义在 `ksu/drivers_kernelsu/Kconfig`（上游整合 patch 里只引用了
@@ -132,7 +132,7 @@ LTO / CFI / SHADOW_CALL_STACK / `FRAME_WARN=4096` 全部沿用 shipped 值。
 
 ### nf_queue panic（2026-11-27，已修复）
 
-f914d0b 带了 CIP 回移的 `netfilter: nf_queue: hold bridge skb->dev while queued`
+cffc64d0d561 带了 CIP 回移的 `netfilter: nf_queue: hold bridge skb->dev while queued`
 （mainline `e196115ec330`）。它把 `skb->dev` 存进 `nf_queue_entry` 并对每个排队包
 `dev_hold()`；但 IP LOCAL_OUT 路径的 `skb->dev` 还是上一次发送时的设备
 （`ip_output()` 在 POST_ROUTING 才更新），网络切换后指针已失效，重传的 TCP 包就会在
@@ -185,7 +185,7 @@ rmnet_shs:  disagrees about version of symbol module_layout
 gspca_main: disagrees about version of symbol module_layout
 ```
 
-`module_layout` 的 CRC 由 `struct module` 算出，不匹配说明本仓库用的 `f914d0b` 与出包源码
+`module_layout` 的 CRC 由 `struct module` 算出，不匹配说明本仓库用的 `cffc64d0d561` 与出包源码
 仍有细微差异（已知 `techpack/audio` 有 3 个文件不同）。实测**不影响开机、通话和数据网络**，
 只影响网络性能模块与 UVC 摄像头驱动。
 
@@ -212,7 +212,7 @@ Tricky Store 已装好、keybox 注入成功（KeyAttestation 能看到
 ### 蓝牙 A2DP 无声音（ROM 侧问题）
 
 20261112 上 A2DP 播放会让 ADSP 崩（`err_qdi.c:1038:EX:audio_process`，ADSP 每 ~1.8s 重启），
-**stock 内核同样复现**，与本仓库内核无关。已报给维护者，等 ROM 修复。
+**stock 内核同样复现**，与本仓库内核无关。已报给维护者；**20261128 上尚未复测**。
 临时方案：`scrcpy --audio-codec=opus --audio-source=playback`。
 
 ---

@@ -7,7 +7,7 @@ CONFIG_KSU_SUSFS=y
 # The workflow overwrites localversion-cip/-st with -cip136 / -st20. The shipped
 # kernel gets -perf-g<sha> from CONFIG_LOCALVERSION_AUTO, which cannot be
 # reproduced from a tarball without .git, so pin the same string and turn AUTO off.
-CONFIG_LOCALVERSION="-perf-gf914d0b24613"
+CONFIG_LOCALVERSION="-perf-gcffc64d0d561"
 # CONFIG_LOCALVERSION_AUTO is not set
 
 # Everything else (LTO_CLANG, CFI_CLANG, SHADOW_CALL_STACK, FRAME_WARN=4096, ...)
