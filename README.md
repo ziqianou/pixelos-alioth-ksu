@@ -151,7 +151,7 @@ README.md
 
 ## 已知问题
 
-### 1. `/vendor/lib/modules` 三个模块加载失败
+### 1. `/vendor/lib/modules` 三个模块加载失败（已接受）
 
 ```
 rmnet_perf: disagrees about version of symbol module_layout
@@ -159,11 +159,31 @@ rmnet_shs:  disagrees about version of symbol module_layout
 gspca_main: disagrees about version of symbol module_layout
 ```
 
-`module_layout` 的 CRC 由 `struct module` 算出。**本次已经用了出包完全相同的提交
-（`cffc64d0d561`）和逐行一致的 `.config`**，仍然不匹配，说明差异不在公开仓库里
-（PixelOS 出包时可能套了额外补丁，或用的是不同的 tree/编译器）。
+`module_layout` 的 CRC 由它的函数签名算出（`kernel/module.c:4543`）：
 
-影响：只影响网络性能模块和 UVC 摄像头驱动；开机、通话、数据网络正常。
+```c
+void module_layout(struct module *mod, struct modversion_info *ver,
+                   struct kernel_param *kp, struct kernel_symbol *ks,
+                   struct tracepoint * const *tp) { }
+EXPORT_SYMBOL(module_layout);
+```
+
+排查记录：
+
+| 检查 | 结果 |
+| --- | --- |
+| 源码提交 | 与发版一致（`cffc64d0d561`） |
+| 工具链 | 先 r547379（clang 20）后换成发版用的 r596125（clang 22.0.2）——**都不行** |
+| vermagic | 模块与内核完全一致（含 `-gcffc64d0d561`），说明模块与内核对同一次构建 |
+| 影响 CRC 的配置 | `MODULE_UNLOAD/SIG/KALLSYMS/TRACEPOINTS/JUMP_LABEL/CFI/LTO/…` 全部一致 |
+| KSU/SUSFS 补丁 | 不改 `kernel/module.c`、不改 `include/linux/module.h` |
+
+结论：出包那次构建里 `genksyms` 看到的头文件状态与公开提交不完全一致（与此前发现
+`techpack/audio` 有 3 个文件差异吻合）。**无法在用户侧重现**，已接受。
+
+影响：只影响网络性能模块和 UVC 摄像头驱动；开机、通话、数据网络正常。若确实需要，
+可在 CI 里增加 `make modules` 用本内核重编这三个模块，再通过 KSU 模块覆盖
+`/vendor/lib/modules`（代价是构建时间显著增加）。
 
 ### 2. 蓝牙 A2DP 无声音（ROM 侧，无用户侧绕过）
 
