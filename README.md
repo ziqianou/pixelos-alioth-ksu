@@ -83,10 +83,10 @@ adb shell 'getprop ro.custom.version'               # …-20261128-1315
 | 源码 | 固定 `PixelOS-Devices/android_kernel_xiaomi_sm8250` @ `cffc64d0d561`（相对 `f914d0b` 只改 `drivers/scsi/ufs/ufshcd.c`，重新禁用 UFS blk-mq，修随机卡死） |
 | vermagic | 覆盖 `localversion-cip/-st` 为 `-cip136`/`-st20`，fragment 里固定 `CONFIG_LOCALVERSION="-perf-gcffc64d0d561"`、关 `LOCALVERSION_AUTO`（tarball 无 `.git`，否则会追加 `+`） |
 | 配置 | 直接用从 shipped `boot.img` 用 `extract-ikconfig` 提取的 `config/device.config`（20261128 与 20261112 **逐行一致**） |
-| 工具链 | AOSP prebuilt **`clang-r547379`（clang 20.0.0）**，与维护者 `build.sh` 一致 |
+| 工具链 | AOSP prebuilt **`clang-r596125`（clang 22.0.2，`main-kernel` 分支）**，与官方发行内核一致 |
 
-> 发版内核 banner 显示的是 `r596125`（clang 22.0.2），与 `build.sh` 的 r547379 不一致，
-> 已就此问维护者。
+> `build.sh` 里的 `clang-r547379`（clang 20.0.0）是维护者本地测试内核用的；官方发行内核用
+> `clang-r596125`。两者差异会体现在模块 ABI（`module_layout` CRC）上，所以这里跟发行版走。
 
 `build.sh` 里的 defconfig 链（`vendor/kona-perf_defconfig` + `vendor/xiaomi/*.config`）
 **不能照抄**：它打开的 `CONFIG_CRYPTO_LZ4HC=y` 在 shipped 内核里是关闭的，而且该符号在
@@ -126,7 +126,7 @@ LTO / CFI / SHADOW_CALL_STACK / `FRAME_WARN=4096` 全部沿用 shipped 值。
 ### 流水线
 
 1. 清理磁盘、装依赖；
-2. 下载 AOSP `clang-r547379` 并加入 `PATH`；
+2. 下载 AOSP `clang-r596125` 并加入 `PATH`；
 3. 下载源码 tarball（剥顶层目录）；
 4. 拷入 `ksu/drivers_kernelsu`，打全部补丁；
 5. 合并 `device.config` + `ksu.fragment`，`olddefconfig`，校验关键开关；

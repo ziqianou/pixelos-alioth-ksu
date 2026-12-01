@@ -48,20 +48,21 @@ jobs:
           sudo apt-get install -y gcc-arm-linux-gnueabi || \
             sudo apt-get install -y gcc-arm-linux-gnueabihf || true
 
-      - name: Install AOSP clang r547379
+      - name: Install AOSP clang r596125
         run: |
-          # The shipped kernel is built with the AOSP prebuilt toolchain that
-          # the maintainer's build.sh points at: clang-r547379 (clang 20.0.0).
-          # Ubuntu's clang is a different compiler: different inlining and
-          # stack-frame behaviour, and it cannot reproduce the stock build.
-          mkdir -p "$RUNNER_TEMP/clang-r547379"
+          # The shipped kernel is built with clang-r596125 (clang 22.0.2) from the
+          # AOSP prebuilts `main-kernel` branch. The maintainer confirmed the
+          # release uses this one, while build.sh's clang-r547379 (clang 20.0.0)
+          # is only what he uses for local kernel testing. Matching the release
+          # toolchain is what makes the module ABI (module_layout CRC) line up.
+          mkdir -p "$RUNNER_TEMP/clang-r596125"
           curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 \
             -o clang.tar.gz \
-            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz"
-          tar xzf clang.tar.gz -C "$RUNNER_TEMP/clang-r547379"
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel/clang-r596125.tar.gz"
+          tar xzf clang.tar.gz -C "$RUNNER_TEMP/clang-r596125"
           rm -f clang.tar.gz
-          "$RUNNER_TEMP/clang-r547379/bin/clang" --version | head -1
-          echo "$RUNNER_TEMP/clang-r547379/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/clang-r596125/bin/clang" --version | head -1
+          echo "$RUNNER_TEMP/clang-r596125/bin" >> "$GITHUB_PATH"
 
       - name: Fetch kernel source
         run: |
