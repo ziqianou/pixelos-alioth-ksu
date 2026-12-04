@@ -185,16 +185,30 @@ EXPORT_SYMBOL(module_layout);
 可在 CI 里增加 `make modules` 用本内核重编这三个模块，再通过 KSU 模块覆盖
 `/vendor/lib/modules`（代价是构建时间显著增加）。
 
-### 2. 蓝牙 A2DP 无声音（ROM 侧，无用户侧绕过）
+### 2. 蓝牙 A2DP 无声音（已修复：换 ADSP 固件）
 
-20261128 上仍然复现。症状：A2DP 每秒 `Stream started/stopped` 抖动，主机收到数字静音，
+**2026-12-04 修复**。根因不在 ROM/HAL，而在 **ADSP 固件本身**：把 `modem` 分区
+（`/vendor/firmware_mnt`）里的 ADSP 固件从 **2023-06-07** 换成 HyperOS
+`OS1.0.6.0.TKHEUXM` 包中的 **2024-05-08** 版本后，aptX HD 播放正常。
+
+- 只替换 `image/adsp.*`（b00–b18、mdt、adspr.jsn、adspua.jsn），**`modem.b*` 未动**，
+  基带仍为 CN 版 `2.5.c1-50.1a-14515.23-0607_0624_1c06388e58`；
+- 实测：手机 → Linux 主机 PipeWire A2DP sink，aptX HD，主机录音 RMS≈2590；
+  连续 3 次停止/重播，`dmesg` 无 ADSP SSR/restart，logcat 无
+  `A2DP profile is not ready`；
+- 备份、还原和复现步骤：`downloads/alioth/firmware/2024-05-adsp/README.md`
+  （含 448 MiB 的 `modem_b` 原始镜像）。
+- 给开发组的反馈报告：`docs/reports/2026-12-04-a2dp-adsp-firmware.md`。
+
+修复前的症状：A2DP 每秒 `Stream started/stopped` 抖动，主机收到数字静音，
 ADSP 反复重启：
 
 ```
 adsp subsystem failure reason: err_qdi.c:1038:EX:audio_process:0x1:CC10:0xa4:PC=0xb08c04f4
 ```
 
-逆向 `audio_hw_primary`（`/vendor/lib64/hw/audio.primary.kona.so`）得到的结论：
+定位过程（2026-11）。逆向 `audio_hw_primary`
+（`/vendor/lib64/hw/audio.primary.kona.so`）：
 
 - 报错点是 `start_output_stream`（`.rodata` 0x27000 的格式串，代码 `0x3e04c`），返回
   `-EINVAL`；触发条件是流结构体 `+0x2ac` 的取值不在 `[3, 11]`；
@@ -202,17 +216,15 @@ adsp subsystem failure reason: err_qdi.c:1038:EX:audio_process:0x1:CC10:0xa4:PC=
   usecase(compress-offload-playback)` + `out_set_parameters: a2dp_sink_address=…`），
   没有 PCM 回退。
 
-四组实验：
-
-| 配置 | 结果 |
+| 当时的实验 | 结果 |
 | --- | --- |
 | offload 关（栈）+ HAL offload 关 | `A2DP profile is not ready` ×291，无声 |
 | offload 关（栈）+ HAL offload 开 | 同样报错 ×126，无声 |
 | offload 开，手机侧 codec 上限 sbc | 仍协商 aptX HD，ADSP 崩 |
 | offload 开，**主机侧只允许 SBC** | `codec_type = 1`（确认 SBC），ADSP **照样崩** |
 
-→ 崩溃与编码器无关，是 offload 通路本身的问题；软件通路在该 vendor HAL 里不存在。
-**唯一可靠方案是等 ROM 修复**；临时用 `scrcpy --audio-codec=opus --audio-source=playback`。
+当时误判为「offload 通路问题、只能等 ROM 修复」；实际换 ADSP 固件即解决。
+A2DP 仍不可用时可用 `scrcpy --audio-codec=opus --audio-source=playback` 临时替代。
 
 ### 3. 反 root 检测残留
 
