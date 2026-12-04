@@ -227,6 +227,7 @@ config/ksu.fragment             # KernelSU / vermagic / SUSFS overrides
 ksu/drivers_kernelsu/           # KernelSU-Next 3.4.2 legacy source
 patches/                        # kernel patches (see above)
 docs/reports/                   # analyses and upstream reports
+LICENSE                         # GPL-2.0
 README.md
 ```
 
@@ -356,3 +357,19 @@ user configuration and are intentionally not covered here.
 - Hiding: [SUSFS](https://gitlab.com/simonpunk/susfs4ksu) / [susfs4ksu module](https://github.com/sidex15/ksu_module_susfs)
 - Repacking: [payload-dumper-go](https://github.com/ssut/payload-dumper-go), [mkbootimg](https://android.googlesource.com/platform/system/tools/mkbootimg)
 - ROM: [PixelOS](https://pixelos.net/) — alioth maintainer Tkiliay
+
+## License
+
+The build scripts, configuration and kernel patches in this repository are
+licensed under the **GNU General Public License version 2**. See
+[LICENSE](LICENSE).
+
+The Linux kernel source and the vendored KernelSU-Next kernel driver retain
+their own upstream licenses; see `ksu/drivers_kernelsu/LICENSE` for the driver
+license.
+
+## Contact
+
+- Issues: <https://github.com/ziqianou/pixelos-alioth-ksu/issues>
+- Email: <Samuelziqianou@gmail.com>
+- GitHub: [@ziqianou](https://github.com/ziqianou)

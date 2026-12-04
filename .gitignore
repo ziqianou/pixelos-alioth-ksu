@@ -9,3 +9,35 @@ dump/
 mkbootimg.args
 kernel/
 tools-mkbootimg/
+
+# Build artifacts and local inputs
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.img
+*.bin
+*.iso
+*.log
+*.bak
+*.tmp
+out/
+
+# Local secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.local
+local.properties
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

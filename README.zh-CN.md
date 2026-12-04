@@ -215,6 +215,7 @@ config/ksu.fragment             # KernelSU / vermagic / SUSFS 覆盖
 ksu/drivers_kernelsu/           # KernelSU-Next 3.4.2 legacy 源码
 patches/                        # 内核补丁（见上）
 docs/reports/                   # 分析报告与上游反馈
+LICENSE                         # GPL-2.0
 README.md                       # 英文
 README.zh-CN.md                 # 本文件
 ```
@@ -337,3 +338,17 @@ fastboot reboot
 - 隐藏：[SUSFS](https://gitlab.com/simonpunk/susfs4ksu) / [susfs4ksu 模块](https://github.com/sidex15/ksu_module_susfs)
 - 重打包：[payload-dumper-go](https://github.com/ssut/payload-dumper-go)、[mkbootimg](https://android.googlesource.com/platform/system/tools/mkbootimg)
 - ROM：[PixelOS](https://pixelos.net/)，alioth 维护者 Tkiliay
+
+## 许可证
+
+本仓库中的构建脚本、配置和内核补丁使用 **GNU General Public License
+version 2** 许可证，详见 [LICENSE](LICENSE)。
+
+Linux 内核源码和仓库内附带的 KernelSU-Next 内核驱动保留各自的上游许可证；
+驱动许可证见 `ksu/drivers_kernelsu/LICENSE`。
+
+## 联系方式
+
+- Issues：<https://github.com/ziqianou/pixelos-alioth-ksu/issues>
+- 邮箱：<Samuelziqianou@gmail.com>
+- GitHub：[@ziqianou](https://github.com/ziqianou)
