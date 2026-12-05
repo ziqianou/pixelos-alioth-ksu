@@ -1,0 +1,125 @@
+Temporary f2fs inode-reference diagnostics for /data/local/tmp/f2fsdbg.
+Applied only when the build workflow input debug=true.
+
+diff -ruN a/fs/dcache.c b/fs/dcache.c
+--- a/fs/dcache.c	2026-12-06 01:27:19.032745624 +0800
++++ b/fs/dcache.c	2026-12-06 01:27:46.540226670 +0800
+@@ -814,6 +814,14 @@
+  */
+ void dput(struct dentry *dentry)
+ {
++	if (dentry && dentry->d_name.len == 7 &&
++	    !memcmp(dentry->d_name.name, "f2fsdbg", 7))
++		pr_info("f2fsdbg dput count=%d ino=%lu icount=%d comm=%s\n",
++			dentry->d_lockref.count,
++			dentry->d_inode ? dentry->d_inode->i_ino : 0,
++			dentry->d_inode ? atomic_read(&dentry->d_inode->i_count) : 0,
++			current->comm);
++
+ 	while (dentry) {
+ 		might_sleep();
+ 
+@@ -2346,6 +2354,13 @@
+ 	struct inode *inode = dentry->d_inode;
+ 	int isdir = d_is_dir(dentry);
+ 
++	if (dentry->d_name.len == 7 &&
++	    !memcmp(dentry->d_name.name, "f2fsdbg", 7))
++		pr_info("f2fsdbg d_delete count=%d ino=%lu icount=%d nlink=%u state=%lx\n",
++			dentry->d_lockref.count, inode->i_ino,
++			atomic_read(&inode->i_count), inode->i_nlink,
++			inode->i_state);
++
+ 	spin_lock(&inode->i_lock);
+ 	spin_lock(&dentry->d_lock);
+ 	/*
+diff -ruN a/fs/f2fs/inode.c b/fs/f2fs/inode.c
+--- a/fs/f2fs/inode.c	2026-12-06 01:27:19.019861088 +0800
++++ b/fs/f2fs/inode.c	2026-12-06 01:27:36.329669233 +0800
+@@ -771,6 +771,10 @@
+ 	nid_t xnid = F2FS_I(inode)->i_xattr_nid;
+ 	int err = 0;
+ 
++	pr_info("f2fsdbg evict ino=%lu nlink=%u icount=%d state=%lx\n",
++		inode->i_ino, inode->i_nlink,
++		atomic_read(&inode->i_count), inode->i_state);
++
+ 	f2fs_abort_atomic_write(inode, true);
+ 
+ 	trace_f2fs_evict_inode(inode);
+diff -ruN a/fs/f2fs/namei.c b/fs/f2fs/namei.c
+--- a/fs/f2fs/namei.c	2026-12-06 01:27:18.996920681 +0800
++++ b/fs/f2fs/namei.c	2026-12-06 01:27:36.346666832 +0800
+@@ -590,6 +590,10 @@
+ 	int err;
+ 
+ 	trace_f2fs_unlink_enter(dir, dentry);
++	pr_info("f2fsdbg unlink enter ino=%lu nlink=%u icount=%d dcount=%d state=%lx dflags=%x\n",
++		inode->i_ino, inode->i_nlink,
++		atomic_read(&inode->i_count), dentry->d_lockref.count,
++		inode->i_state, dentry->d_flags);
+ 
+ 	if (unlikely(f2fs_cp_error(sbi))) {
+ 		err = -EIO;
+@@ -644,6 +648,10 @@
+ 	if (IS_DIRSYNC(dir))
+ 		f2fs_sync_fs(sbi->sb, 1);
+ fail:
++	pr_info("f2fsdbg unlink exit ino=%lu nlink=%u icount=%d dcount=%d state=%lx\n",
++		inode->i_ino, inode->i_nlink,
++		atomic_read(&inode->i_count), dentry->d_lockref.count,
++		inode->i_state);
+ 	trace_f2fs_unlink_exit(inode, err);
+ 	return err;
+ }
+diff -ruN a/fs/f2fs/super.c b/fs/f2fs/super.c
+--- a/fs/f2fs/super.c	2026-12-06 01:27:19.009506445 +0800
++++ b/fs/f2fs/super.c	2026-12-06 01:27:36.330669092 +0800
+@@ -1389,6 +1389,10 @@
+ 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+ 	int ret;
+ 
++	pr_info("f2fsdbg drop_inode ino=%lu nlink=%u icount=%d state=%lx\n",
++		inode->i_ino, inode->i_nlink,
++		atomic_read(&inode->i_count), inode->i_state);
++
+ 	/*
+ 	 * during filesystem shutdown, if checkpoint is disabled,
+ 	 * drop useless meta/node dirty pages.
+diff -ruN a/fs/inode.c b/fs/inode.c
+--- a/fs/inode.c	2026-12-06 01:27:53.846337204 +0800
++++ b/fs/inode.c	2026-12-06 01:28:01.654091360 +0800
+@@ -414,6 +414,10 @@
+  */
+ void ihold(struct inode *inode)
+ {
++	if (unlikely(inode->i_nlink == 0))
++		pr_info("f2fsdbg ihold ino=%lu icount=%d state=%lx comm=%s\n",
++			inode->i_ino, atomic_read(&inode->i_count),
++			inode->i_state, current->comm);
+ 	WARN_ON(atomic_inc_return(&inode->i_count) < 2);
+ }
+ EXPORT_SYMBOL(ihold);
+@@ -1294,6 +1298,11 @@
+ 
+ struct inode *igrab(struct inode *inode)
+ {
++	if (unlikely(inode->i_nlink == 0))
++		pr_info("f2fsdbg igrab ino=%lu icount=%d state=%lx comm=%s\n",
++			inode->i_ino, atomic_read(&inode->i_count),
++			inode->i_state, current->comm);
++
+ 	spin_lock(&inode->i_lock);
+ 	if (!(inode->i_state & (I_FREEING|I_WILL_FREE))) {
+ 		__iget(inode);
+@@ -1584,6 +1593,10 @@
+ {
+ 	if (!inode)
+ 		return;
++	if (unlikely(inode->i_nlink == 0))
++		pr_info("f2fsdbg iput ino=%lu icount=%d state=%lx comm=%s\n",
++			inode->i_ino, atomic_read(&inode->i_count),
++			inode->i_state, current->comm);
+ 	BUG_ON(inode->i_state & I_CLEAR);
+ retry:
+ 	if (atomic_dec_and_lock(&inode->i_count, &inode->i_lock)) {

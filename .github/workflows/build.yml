@@ -17,6 +17,10 @@ on:
         description: "make -j value"
         required: false
         default: "4"
+      debug:
+        description: "Apply temporary f2fs inode-reference diagnostics"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -109,6 +113,10 @@ jobs:
           # unusable_block_count until reboot.  Clear the stale state on
           # failure and recover it on remount.
           patch -p1 -d kernel < patches/f2fs-clear-cp-disabled-on-failure.patch
+
+      - name: Apply f2fs inode debug diagnostics
+        if: inputs.debug
+        run: patch -p1 -d kernel < patches/f2fs-inode-debug.patch
 
       - name: Restore ccache
         uses: actions/cache@v4
