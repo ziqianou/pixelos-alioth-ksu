@@ -357,13 +357,21 @@ kernel the only fix is a reboot (or a remount that re-enables checkpointing);
 `gc_urgent`, `fstrim` and `drop_caches` cannot reclaim blocks held by this
 state.
 
-Android can also create an **intentional** checkpoint at boot:
-`vold`/`fs_mgr` calls `vdc checkpoint prepareCheckpoint` when the fstab has
-`checkpoint=fs`, and the kernel logs `Start checkpoint disabled!`. In that
-case `sb_status` bit 8 is set without a `checkpoint=disable` mount option,
-but it is not the stale-flag bug above; the space is held until the
-checkpoint is committed, normally by rebooting. Do not override that
-checkpoint, especially while an OTA is pending.
+A second state has been observed on this ROM: `fs_mgr` adds
+`checkpoint=disable` because `vdc checkpoint needsCheckpoint` returns true,
+but `vold`'s `cp_prepareCheckpoint` does not set `isCheckpointing`, and
+`cp_commitChanges` logs:
+
+```text
+Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
+```
+
+The kernel is left checkpoint-disabled without an active `vold` checkpoint,
+so the space is held until the next reboot. This is an `fs_mgr`/`vold` state
+mismatch, not the kernel failure path above; the kernel patch cannot safely
+override it. The fix belongs in userspace (fstab/`fs_mgr`/`vold`), for
+example removing `checkpoint=fs` from the fstab or making `fs_mgr` wait for
+a successfully prepared checkpoint.
 
 A separate dentry-reference issue has also been observed for root-shell
 deletions. Debug logs show extra dentry references for `rm`; 0-byte files

@@ -335,12 +335,20 @@ unusable 计数，并在 remount 时如果挂载参数表示 checkpoint 应该�
 开启。未打补丁的内核只能重启（或做一次重新开启 checkpoint 的 remount）；
 `gc_urgent`、`fstrim`、`drop_caches` 都回收不了这部分空间。
 
-Android 也可能在开机时创建**有意为之**的 checkpoint：fstab 带
-`checkpoint=fs` 时，`vold`/`fs_mgr` 会调用 `vdc checkpoint
-prepareCheckpoint`，内核打印 `Start checkpoint disabled!`。此时
-`sb_status` bit 8 会置位，但 `/proc/mounts` 没有 `checkpoint=disable`；
-这不是上面的失败残留，空间会一直保留到 checkpoint 提交（通常是重启）。
-不要在 OTA 进行中强行覆盖这个 checkpoint。
+这个 ROM 上还观察到第二种状态：`fs_mgr` 因为
+`vdc checkpoint needsCheckpoint` 返回 true 而给挂载参数加上
+`checkpoint=disable`，但 `vold` 的 `cp_prepareCheckpoint` 并没有把
+`isCheckpointing` 置为 true，随后 `cp_commitChanges` 打印：
+
+```text
+Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
+```
+
+于是内核停在 checkpoint-disabled 状态，但 `vold` 认为没有活动 checkpoint；
+空间要等到下次重启才释放。这是 `fs_mgr`/`vold` 的状态不一致，不是上面的
+内核失败路径，内核补丁无法安全覆盖。修复应在用户空间（fstab/`fs_mgr`/
+`vold`），例如从 fstab 去掉 `checkpoint=fs`，或让 `fs_mgr` 等到 checkpoint
+成功 prepare 后再加 `checkpoint=disable`。
 
 另外还有一个独立的 dentry 引用问题：root shell 用 `rm` 删除时，调试日志
 显示 dentry 多出引用；0 字节文件用 `unlink`/`find -delete` 删除可以 evict，
