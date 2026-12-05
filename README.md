@@ -56,13 +56,14 @@ gh workflow run build.yml --repo <your-user>/pixelos-alioth-ksu --ref main
 gh run watch --repo <your-user>/pixelos-alioth-ksu
 ```
 
-The three inputs usually do not need to be changed:
+The inputs usually do not need to be changed:
 
 | Input | Default | Description |
 | --- | --- | --- |
 | `rom_url` | `…/PixelOS_alioth-17.0-20261128-1319.zip` | ROM zip used to extract the stock `boot.img` |
 | `kernel_src_url` | `…/archive/cffc64d0d561….tar.gz` | Kernel source tarball; its top-level directory is stripped |
 | `jobs` | `4` | `make -j` parallelism |
+| `debug` | `false` | Apply the temporary f2fs inode diagnostics (development only) |
 
 ### 2. Download
 
@@ -175,6 +176,7 @@ patch only contains the `#ifdef` checks, so without the Kconfig entry
 | `patches/no-cpu-taint.patch` | Removes the `TAINT_CPU_OUT_OF_SPEC` warning/taint caused by Qualcomm's mixed big.LITTLE feature tables |
 | `patches/nf-queue-skb-dev-ip-guard.patch` | Fixes a panic after network changes: the CIP `nf_queue` backport holds `skb->dev` on the IP `LOCAL_OUT` path where it can be stale; only hold it for bridged packets |
 | `patches/f2fs-clear-cp-disabled-on-failure.patch` | Clears a stale in-memory `SBI_CP_DISABLED` when `checkpoint=disable` fails to write its checkpoint, and re-enables checkpointing on remount; otherwise `statfs()` keeps reserving deleted blocks until reboot |
+| `patches/f2fs-inode-debug.patch` | Development-only diagnostics for the separate root-shell inode-retention issue; applied only when the `debug` input is `true` |
 | `patches/cap-checkpoint-restore.patch` | Historical patch; already present in the stock source and **not applied** by the workflow |
 
 ### Pipeline

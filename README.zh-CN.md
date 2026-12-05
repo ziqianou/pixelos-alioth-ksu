@@ -52,13 +52,14 @@ gh workflow run build.yml --repo <your-user>/pixelos-alioth-ksu --ref main
 gh run watch --repo <your-user>/pixelos-alioth-ksu
 ```
 
-三个输入通常不用改：
+输入通常不用改：
 
 | 输入 | 默认值 | 说明 |
 | --- | --- | --- |
 | `rom_url` | `…/PixelOS_alioth-17.0-20261128-1319.zip` | 用于提取 stock `boot.img` 的 ROM zip |
 | `kernel_src_url` | `…/archive/cffc64d0d561….tar.gz` | 内核源码 tarball，会剥掉顶层目录 |
 | `jobs` | `4` | `make -j` 并行度 |
+| `debug` | `false` | 应用临时的 f2fs inode 诊断（仅开发用） |
 
 ### 2. 下载
 
@@ -166,6 +167,7 @@ patch 里只有 `#ifdef` 检查，没有这个 Kconfig 项时 `olddefconfig` 会
 | `patches/no-cpu-taint.patch` | 去掉 Qualcomm 大小核特性表引起的 `TAINT_CPU_OUT_OF_SPEC` 警告和 taint |
 | `patches/nf-queue-skb-dev-ip-guard.patch` | 修网络切换后的 panic：CIP 的 `nf_queue` 回移在 IP `LOCAL_OUT` 路径会持有已失效的 `skb->dev`；只对 bridge 包持有 |
 | `patches/f2fs-clear-cp-disabled-on-failure.patch` | `checkpoint=disable` 写 checkpoint 失败时清除失效的内存态 `SBI_CP_DISABLED`，并在 remount 时恢复 checkpoint；否则 `statfs()` 会一直把已删除的块当作占用，直到重启 |
+| `patches/f2fs-inode-debug.patch` | 仅开发用的 f2fs inode 引用诊断；只有 `debug` 输入为 `true` 时才应用 |
 | `patches/cap-checkpoint-restore.patch` | 历史补丁；stock 源码已自带，workflow **不应用** |
 
 ### 流水线
