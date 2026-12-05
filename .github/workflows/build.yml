@@ -104,6 +104,11 @@ jobs:
           # panics in dev_hold() after a route/interface change. Only pin it
           # for bridged packets; that is the case the backport was written for.
           patch -p1 -d kernel < patches/nf-queue-skb-dev-ip-guard.patch
+          # f2fs_disable_checkpoint() leaves SBI_CP_DISABLED set when the
+          # CP_PAUSE write fails, which makes statfs keep subtracting
+          # unusable_block_count until reboot.  Clear the stale state on
+          # failure and recover it on remount.
+          patch -p1 -d kernel < patches/f2fs-clear-cp-disabled-on-failure.patch
 
       - name: Restore ccache
         uses: actions/cache@v4

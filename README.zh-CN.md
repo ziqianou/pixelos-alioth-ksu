@@ -16,6 +16,8 @@
 - **与官方内核对齐** —— 相同的 PixelOS 内核源码提交、从 stock `boot.img`
   提取的 `.config`，以及相同的 AOSP clang 预编译工具链。
 - **KernelSU-Next 3.4.2**（手动 hook 模式）+ **SUSFS 2.3.0**。
+- **f2fs checkpoint 修复** —— 清除 `checkpoint=disable` 失败后残留的内存态
+  `SBI_CP_DISABLED`；否则删除文件后空间可能一直显示占用，直到重启。
 - **重打包 stock boot 镜像** —— `mkbootimg` 只替换内核，boot 镜像头和
   vendor boot 保持不变。
 - **无需本地工具链** —— 一次 workflow 运行约 **25–30 分钟**。
@@ -163,6 +165,7 @@ patch 里只有 `#ifdef` 检查，没有这个 Kconfig 项时 `olddefconfig` 会
 | `patches/ksu-avc-spoof-hook.patch` | 把 `slow_avc_audit` 的 `tsid` 传给 KernelSU，使 `avc_spoof` 生效 |
 | `patches/no-cpu-taint.patch` | 去掉 Qualcomm 大小核特性表引起的 `TAINT_CPU_OUT_OF_SPEC` 警告和 taint |
 | `patches/nf-queue-skb-dev-ip-guard.patch` | 修网络切换后的 panic：CIP 的 `nf_queue` 回移在 IP `LOCAL_OUT` 路径会持有已失效的 `skb->dev`；只对 bridge 包持有 |
+| `patches/f2fs-clear-cp-disabled-on-failure.patch` | `checkpoint=disable` 写 checkpoint 失败时清除失效的内存态 `SBI_CP_DISABLED`，并在 remount 时恢复 checkpoint；否则 `statfs()` 会一直把已删除的块当作占用，直到重启 |
 | `patches/cap-checkpoint-restore.patch` | 历史补丁；stock 源码已自带，workflow **不应用** |
 
 ### 流水线
@@ -299,6 +302,40 @@ init 是否走 locked/AVB 校验流程；太早设置会卡在第一屏。请在
 
 同理，SUSFS 的 `spoof_cmdline=1` 最好保持关闭：它只改 `/proc/cmdline`，
 改不到 `/proc/device-tree/chosen/bootargs`，两者不一致反而会被检测到。
+
+### 5. 删除文件后 f2fs 空间不回收
+
+症状：删除文件后 `df` 不增长；`gc_urgent`、`fstrim`、`drop_caches` 都没用；
+重启后空间才回来。
+
+先检查 f2fs 状态：
+
+```sh
+adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/sb_status'
+adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/cp_status'
+adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
+```
+
+`sb_status` 是位掩码，bit 8 是 `SBI_CP_DISABLED`，例如 `405`
+（`0b110010101`）就置了这个位。异常状态是：该位已置，但 `/proc/mounts`
+里没有 `checkpoint=disable`，`cp_status` 里也没有 `CP_DISABLED_FLAG`
+（`0x1000`）。此时 `f2fs_statfs()` 会继续减去
+`sbi->unusable_block_count`，所以删除上次 checkpoint 时仍有效的块不会
+增加可用空间。sysfs 的 `unusable` 是另一套估算值，GC 把它降下去不会改变
+statfs。
+
+根因是 `f2fs_disable_checkpoint()` 在写 `CP_PAUSE` checkpoint 之前就设置了
+`SBI_CP_DISABLED`；旧代码在写失败后直接返回，标志留在内存里。
+`f2fs_remount()` 只恢复挂载参数，没有清这个标志。
+
+`patches/f2fs-clear-cp-disabled-on-failure.patch` 会在失败路径清掉标志和
+unusable 计数，并在 remount 时如果挂载参数表示 checkpoint 应该开启，就重新
+开启。未打补丁的内核只能重启（或做一次重新开启 checkpoint 的 remount）；
+`gc_urgent`、`fstrim`、`drop_caches` 都回收不了这部分空间。
+
+本补丁只处理 checkpoint 记账。另有一个单独现象：通过 `adb shell`/`su`
+创建并在关闭后删除的文件，在干净挂载下也可能不触发 evict，而普通 app
+删除的文件正常；这需要单独排查 inode 引用，不在本补丁范围内。
 
 ## 排障
 

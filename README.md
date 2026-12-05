@@ -17,6 +17,9 @@ with `fastboot flash boot`; no local Android build environment is needed.
 - **Stock-matching build** — exact PixelOS kernel source commit, the `.config`
   extracted from the shipped `boot.img`, and the same AOSP clang prebuilt.
 - **KernelSU-Next 3.4.2** in manual-hook mode, with **SUSFS 2.3.0**.
+- **f2fs checkpoint fix** — clears a stale in-memory `SBI_CP_DISABLED` left by
+  a failed `checkpoint=disable`; otherwise deleted space can look used until
+  reboot.
 - **Repacked stock boot image** — `mkbootimg` replaces only the kernel, so the
   boot image header and vendor boot stay untouched.
 - **No local toolchain** — one workflow run produces everything in ~25–30
@@ -171,6 +174,7 @@ patch only contains the `#ifdef` checks, so without the Kconfig entry
 | `patches/ksu-avc-spoof-hook.patch` | Passes the `tsid` from `slow_avc_audit` to KernelSU so `avc_spoof` works |
 | `patches/no-cpu-taint.patch` | Removes the `TAINT_CPU_OUT_OF_SPEC` warning/taint caused by Qualcomm's mixed big.LITTLE feature tables |
 | `patches/nf-queue-skb-dev-ip-guard.patch` | Fixes a panic after network changes: the CIP `nf_queue` backport holds `skb->dev` on the IP `LOCAL_OUT` path where it can be stale; only hold it for bridged packets |
+| `patches/f2fs-clear-cp-disabled-on-failure.patch` | Clears a stale in-memory `SBI_CP_DISABLED` when `checkpoint=disable` fails to write its checkpoint, and re-enables checkpointing on remount; otherwise `statfs()` keeps reserving deleted blocks until reboot |
 | `patches/cap-checkpoint-restore.patch` | Historical patch; already present in the stock source and **not applied** by the workflow |
 
 ### Pipeline
@@ -317,6 +321,45 @@ after init instead.
 For the same reason, SUSFS `spoof_cmdline=1` is best left disabled: it changes
 `/proc/cmdline` but not `/proc/device-tree/chosen/bootargs`, and the mismatch
 is itself detectable.
+
+### 5. f2fs space not reclaimed after deleting files
+
+Symptom: `df` does not grow after deleting files; `gc_urgent`, `fstrim` and
+`drop_caches` do not help; a reboot releases the space.
+
+Check the f2fs state:
+
+```sh
+adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/sb_status'
+adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/cp_status'
+adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
+```
+
+`sb_status` is a bitmask; bit 8 is `SBI_CP_DISABLED`. For example, `405`
+(`0b110010101`) has it set. The abnormal case is that bit set while
+`/proc/mounts` has no `checkpoint=disable` and `cp_status` has no
+`CP_DISABLED_FLAG` (`0x1000`). `f2fs_statfs()` then subtracts
+`sbi->unusable_block_count`, so deleting blocks that were valid at the last
+checkpoint does not increase free space. The `unusable` sysfs value is a
+different, computed estimate; shrinking it with GC does not change statfs.
+
+The cause is a failed `f2fs_disable_checkpoint()`: it sets
+`SBI_CP_DISABLED` before writing the `CP_PAUSE` checkpoint, and the old code
+returns with the flag still set if that write fails. `f2fs_remount()` restores
+the mount options but not the flag.
+
+`patches/f2fs-clear-cp-disabled-on-failure.patch` clears the flag and the
+unusable counter on the failure path, and re-enables checkpointing on a
+remount when the mount options say it should be enabled. With an unpatched
+kernel the only fix is a reboot (or a remount that re-enables checkpointing);
+`gc_urgent`, `fstrim` and `drop_caches` cannot reclaim blocks held by this
+state.
+
+This patch only addresses the checkpoint accounting. A separate issue has
+been observed where files created and unlinked from a root shell (`adb shell`
+or `su`) are not evicted even on a clean mount, while files deleted by normal
+apps are; that needs separate inode-reference debugging and is not covered by
+this patch.
 
 ## Troubleshooting
 

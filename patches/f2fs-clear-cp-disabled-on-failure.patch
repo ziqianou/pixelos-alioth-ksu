@@ -1,0 +1,84 @@
+f2fs: don't leave SBI_CP_DISABLED set when checkpoint disabling fails
+
+f2fs_disable_checkpoint() sets SBI_CP_DISABLED before writing the CP_PAUSE
+checkpoint.  If that write fails, the function returns with the in-memory
+flag still set, while neither the mount option nor the on-disk checkpoint
+records checkpoint=disable.  f2fs_statfs() then keeps subtracting
+unusable_block_count (and deleted blocks are accounted as unusable), so
+space is only reclaimed after a remount or reboot.
+
+Clear the stale in-memory state on the failure path, and also recover it
+on remount when the mount options say checkpointing is enabled.  This is
+the state that was observed as sb_status bit 8 set with no
+checkpoint=disable in /proc/mounts and no CP_DISABLED_FLAG in cp_status.
+
+--- a/fs/f2fs/super.c
++++ b/fs/f2fs/super.c
+@@ -2110,6 +2110,15 @@
+ static int f2fs_enable_quotas(struct super_block *sb);
+ #endif
+ 
++static void f2fs_clear_cp_disabled(struct f2fs_sb_info *sbi)
++{
++	spin_lock(&sbi->stat_lock);
++	clear_sbi_flag(sbi, SBI_CP_DISABLED);
++	clear_sbi_flag(sbi, SBI_CP_DISABLED_QUICK);
++	sbi->unusable_block_count = 0;
++	spin_unlock(&sbi->stat_lock);
++}
++
+ static int f2fs_disable_checkpoint(struct f2fs_sb_info *sbi)
+ {
+ 	unsigned int s_flags = sbi->sb->s_flags;
+@@ -2169,8 +2178,17 @@
+ 	cpc.reason = CP_PAUSE;
+ 	set_sbi_flag(sbi, SBI_CP_DISABLED);
+ 	err = f2fs_write_checkpoint(sbi, &cpc);
+-	if (err)
++	if (err) {
++		/*
++		 * The CP_PAUSE checkpoint was not committed, so the previous
++		 * checkpoint is still active.  Clear the in-memory disabled
++		 * state; otherwise f2fs_statfs() keeps subtracting
++		 * unusable_block_count and deleted blocks are not reclaimed
++		 * until the filesystem is mounted again.
++		 */
++		f2fs_clear_cp_disabled(sbi);
+ 		goto out_unlock;
++	}
+ 
+ 	spin_lock(&sbi->stat_lock);
+ 	sbi->unusable_block_count = unusable;
+@@ -2428,6 +2446,16 @@
+ 		} else {
+ 			f2fs_enable_checkpoint(sbi);
+ 		}
++	} else if (!test_opt(sbi, DISABLE_CHECKPOINT) &&
++		   is_sbi_flag_set(sbi, SBI_CP_DISABLED)) {
++		/*
++		 * A previous checkpoint=disable transition failed after
++		 * setting SBI_CP_DISABLED but before a checkpoint was
++		 * committed.  The mount option now keeps checkpointing
++		 * enabled, so enable it again and release the blocks which
++		 * were accounted as unusable.
++		 */
++		f2fs_enable_checkpoint(sbi);
+ 	}
+ 
+ skip:
+@@ -2482,6 +2510,15 @@
+ 	}
+ #endif
+ 	sbi->mount_opt = org_mount_opt;
++	if (!test_opt(sbi, DISABLE_CHECKPOINT) &&
++	    is_sbi_flag_set(sbi, SBI_CP_DISABLED)) {
++		/*
++		 * The remount was aborted while checkpoint disabling was in
++		 * progress.  The restored mount options keep checkpointing
++		 * enabled, so drop any stale in-memory disabled state.
++		 */
++		f2fs_clear_cp_disabled(sbi);
++	}
+ 	sb->s_flags = old_sb_flags;
+ 	return err;
+ }
