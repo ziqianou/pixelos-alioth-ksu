@@ -129,6 +129,30 @@ case where `f2fs_disable_checkpoint()` itself fails to write the CP_PAUSE
 checkpoint; it does not override a deliberately mounted
 `checkpoint=disable`.
 
+## KernelSU fstab overlay test (negative)
+
+A KernelSU module was used to bind a modified `/vendor/etc/fstab.qcom`
+(with `checkpoint=fs` removed) in `post-fs-data.sh`:
+
+```sh
+mount --bind "$MODDIR/fstab.qcom" /vendor/etc/fstab.qcom
+```
+
+The bind succeeded (`/proc/mounts` shows the modified file on
+`/vendor/etc/fstab.qcom`), but `/data` was already mounted by the time
+`post-fs-data` ran. Result after reboot:
+
+```text
+sb_status = 481        # SBI_CP_DISABLED still set
+cp_status = 0x46
+free space: +130 MiB noise, not the ~3 GiB checkpoint
+```
+
+A `post-fs-data` bind mount is therefore too late. The fstab change must
+happen in the vendor image / first-stage fstab, or the fix must be in
+`fs_mgr`/`vold`; a KernelSU module alone cannot change the `/data` mount
+options on this device.
+
 ## A2DP/ADSP follow-up
 
 The A2DP silence issue is already covered in
