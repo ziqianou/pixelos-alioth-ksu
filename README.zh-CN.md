@@ -355,6 +355,9 @@ Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
 但 64 MiB 数据文件仍没有回收，所以这还不是完整的 workaround。workflow 的
 `debug` 输入可构建诊断内核。
 
+完整调查与给开发者的报告：
+[`docs/reports/2026-12-06-alioth-checkpoint-vold.md`](docs/reports/2026-12-06-alioth-checkpoint-vold.md)。
+
 ## 排障
 
 ### 无限重启 / 槽位不可启动

@@ -379,6 +379,9 @@ deleted with `unlink`/`find -delete` evicted in testing, but a 64 MiB data
 file did not, so this is not a complete workaround yet. The workflow `debug`
 input builds the diagnostic kernel.
 
+Full investigation and developer report:
+[`docs/reports/2026-12-06-alioth-checkpoint-vold.md`](docs/reports/2026-12-06-alioth-checkpoint-vold.md).
+
 ## Troubleshooting
 
 ### Boot loop or unbootable slot
