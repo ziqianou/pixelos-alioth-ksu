@@ -345,7 +345,7 @@ adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
 checkpoint does not increase free space. The `unusable` sysfs value is a
 different, computed estimate; shrinking it with GC does not change statfs.
 
-The cause is a failed `f2fs_disable_checkpoint()`: it sets
+The cause can be a failed `f2fs_disable_checkpoint()`: it sets
 `SBI_CP_DISABLED` before writing the `CP_PAUSE` checkpoint, and the old code
 returns with the flag still set if that write fails. `f2fs_remount()` restores
 the mount options but not the flag.
@@ -357,13 +357,19 @@ kernel the only fix is a reboot (or a remount that re-enables checkpointing);
 `gc_urgent`, `fstrim` and `drop_caches` cannot reclaim blocks held by this
 state.
 
-This patch only addresses the checkpoint accounting. A separate dentry
-reference leak has been observed for files deleted with `rm` (or busybox
-`rm`) from a root shell: the dentry can keep extra references, so
-`f2fs_evict_inode()` is not called. In testing, `unlink` and `find -delete`
-leave a single reference and do evict; prefer them for root-shell deletions
-until the leak is fixed. The workflow `debug` input builds the diagnostic
-kernel.
+Android can also create an **intentional** checkpoint at boot:
+`vold`/`fs_mgr` calls `vdc checkpoint prepareCheckpoint` when the fstab has
+`checkpoint=fs`, and the kernel logs `Start checkpoint disabled!`. In that
+case `sb_status` bit 8 is set without a `checkpoint=disable` mount option,
+but it is not the stale-flag bug above; the space is held until the
+checkpoint is committed, normally by rebooting. Do not override that
+checkpoint, especially while an OTA is pending.
+
+A separate dentry-reference issue has also been observed for root-shell
+deletions. Debug logs show extra dentry references for `rm`; 0-byte files
+deleted with `unlink`/`find -delete` evicted in testing, but a 64 MiB data
+file did not, so this is not a complete workaround yet. The workflow `debug`
+input builds the diagnostic kernel.
 
 ## Troubleshooting
 

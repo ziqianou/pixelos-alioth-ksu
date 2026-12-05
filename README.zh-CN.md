@@ -326,8 +326,8 @@ adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
 增加可用空间。sysfs 的 `unusable` 是另一套估算值，GC 把它降下去不会改变
 statfs。
 
-根因是 `f2fs_disable_checkpoint()` 在写 `CP_PAUSE` checkpoint 之前就设置了
-`SBI_CP_DISABLED`；旧代码在写失败后直接返回，标志留在内存里。
+根因可能是 `f2fs_disable_checkpoint()` 在写 `CP_PAUSE` checkpoint 之前就
+设置了 `SBI_CP_DISABLED`；旧代码在写失败后直接返回，标志留在内存里。
 `f2fs_remount()` 只恢复挂载参数，没有清这个标志。
 
 `patches/f2fs-clear-cp-disabled-on-failure.patch` 会在失败路径清掉标志和
@@ -335,10 +335,16 @@ unusable 计数，并在 remount 时如果挂载参数表示 checkpoint 应该�
 开启。未打补丁的内核只能重启（或做一次重新开启 checkpoint 的 remount）；
 `gc_urgent`、`fstrim`、`drop_caches` 都回收不了这部分空间。
 
-本补丁只处理 checkpoint 记账。另有一个单独的 dentry 引用泄漏问题：从
-root shell 用 `rm`（或 busybox `rm`）删除文件时，dentry 会多出引用，导致
-`f2fs_evict_inode()` 不执行。实测 `unlink` 和 `find -delete` 只留一个引用
-并能正常 evict；在修复前，root shell 删除请优先用它们。workflow 的
+Android 也可能在开机时创建**有意为之**的 checkpoint：fstab 带
+`checkpoint=fs` 时，`vold`/`fs_mgr` 会调用 `vdc checkpoint
+prepareCheckpoint`，内核打印 `Start checkpoint disabled!`。此时
+`sb_status` bit 8 会置位，但 `/proc/mounts` 没有 `checkpoint=disable`；
+这不是上面的失败残留，空间会一直保留到 checkpoint 提交（通常是重启）。
+不要在 OTA 进行中强行覆盖这个 checkpoint。
+
+另外还有一个独立的 dentry 引用问题：root shell 用 `rm` 删除时，调试日志
+显示 dentry 多出引用；0 字节文件用 `unlink`/`find -delete` 删除可以 evict，
+但 64 MiB 数据文件仍没有回收，所以这还不是完整的 workaround。workflow 的
 `debug` 输入可构建诊断内核。
 
 ## 排障
