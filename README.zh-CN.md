@@ -335,9 +335,11 @@ unusable 计数，并在 remount 时如果挂载参数表示 checkpoint 应该�
 开启。未打补丁的内核只能重启（或做一次重新开启 checkpoint 的 remount）；
 `gc_urgent`、`fstrim`、`drop_caches` 都回收不了这部分空间。
 
-本补丁只处理 checkpoint 记账。另有一个单独现象：通过 `adb shell`/`su`
-创建并在关闭后删除的文件，在干净挂载下也可能不触发 evict，而普通 app
-删除的文件正常；这需要单独排查 inode 引用，不在本补丁范围内。
+本补丁只处理 checkpoint 记账。另有一个单独的 dentry 引用泄漏问题：从
+root shell 用 `rm`（或 busybox `rm`）删除文件时，dentry 会多出引用，导致
+`f2fs_evict_inode()` 不执行。实测 `unlink` 和 `find -delete` 只留一个引用
+并能正常 evict；在修复前，root shell 删除请优先用它们。workflow 的
+`debug` 输入可构建诊断内核。
 
 ## 排障
 

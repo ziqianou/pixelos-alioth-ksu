@@ -357,11 +357,13 @@ kernel the only fix is a reboot (or a remount that re-enables checkpointing);
 `gc_urgent`, `fstrim` and `drop_caches` cannot reclaim blocks held by this
 state.
 
-This patch only addresses the checkpoint accounting. A separate issue has
-been observed where files created and unlinked from a root shell (`adb shell`
-or `su`) are not evicted even on a clean mount, while files deleted by normal
-apps are; that needs separate inode-reference debugging and is not covered by
-this patch.
+This patch only addresses the checkpoint accounting. A separate dentry
+reference leak has been observed for files deleted with `rm` (or busybox
+`rm`) from a root shell: the dentry can keep extra references, so
+`f2fs_evict_inode()` is not called. In testing, `unlink` and `find -delete`
+leave a single reference and do evict; prefer them for root-shell deletions
+until the leak is fixed. The workflow `debug` input builds the diagnostic
+kernel.
 
 ## Troubleshooting
 
