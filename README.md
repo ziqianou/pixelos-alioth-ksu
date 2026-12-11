@@ -31,7 +31,7 @@ with `fastboot flash boot`; no local Android build environment is needed.
 
 | Component | Version |
 | --- | --- |
-| ROM | PixelOS 17.0 `20261128` (alioth) |
+| ROM | PixelOS 17.0 `20261208` (alioth) |
 | Kernel | `4.19.325-cip136-st20-perf-gcffc64d0d561` |
 | Toolchain | AOSP `clang-r596125` (clang 22.0.2) |
 | KernelSU-Next | 3.4.2 |
@@ -60,7 +60,7 @@ The inputs usually do not need to be changed:
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `rom_url` | `…/PixelOS_alioth-17.0-20261128-1319.zip` | ROM zip used to extract the stock `boot.img` |
+| `rom_url` | `…/PixelOS_alioth-17.0-20261208-1433.zip` | ROM zip used to extract the stock `boot.img` |
 | `kernel_src_url` | `…/archive/cffc64d0d561….tar.gz` | Kernel source tarball; its top-level directory is stripped |
 | `jobs` | `4` | `make -j` parallelism |
 | `debug` | `false` | Apply the temporary f2fs inode diagnostics (development only) |

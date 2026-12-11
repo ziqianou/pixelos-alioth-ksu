@@ -28,7 +28,7 @@
 
 | 组件 | 版本 |
 | --- | --- |
-| ROM | PixelOS 17.0 `20261128`（alioth） |
+| ROM | PixelOS 17.0 `20261208`（alioth） |
 | 内核 | `4.19.325-cip136-st20-perf-gcffc64d0d561` |
 | 工具链 | AOSP `clang-r596125`（clang 22.0.2） |
 | KernelSU-Next | 3.4.2 |
@@ -56,7 +56,7 @@ gh run watch --repo <your-user>/pixelos-alioth-ksu
 
 | 输入 | 默认值 | 说明 |
 | --- | --- | --- |
-| `rom_url` | `…/PixelOS_alioth-17.0-20261128-1319.zip` | 用于提取 stock `boot.img` 的 ROM zip |
+| `rom_url` | `…/PixelOS_alioth-17.0-20261208-1433.zip` | 用于提取 stock `boot.img` 的 ROM zip |
 | `kernel_src_url` | `…/archive/cffc64d0d561….tar.gz` | 内核源码 tarball，会剥掉顶层目录 |
 | `jobs` | `4` | `make -j` 并行度 |
 | `debug` | `false` | 应用临时的 f2fs inode 诊断（仅开发用） |

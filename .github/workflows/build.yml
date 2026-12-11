@@ -6,12 +6,14 @@ on:
       rom_url:
         description: "PixelOS alioth ROM zip (must contain payload.bin)"
         required: true
-        default: "https://download.pixelos.net/seventeen/alioth/PixelOS_alioth-17.0-20261128-1319.zip"
+        default: "https://download.pixelos.net/seventeen/alioth/PixelOS_alioth-17.0-20261208-1433.zip"
       kernel_src_url:
         description: "Kernel source tarball (top-level dir is stripped)"
         required: true
-        # Exact stock PixelOS-Devices source for the 20261128 ROM (cip136/st20).
-        # Public mirror of the kernel that ships in PixelOS_alioth-17.0-20261128.
+        # Exact stock PixelOS-Devices source for the 20261208 ROM (cip136/st20).
+        # Public mirror of the kernel that ships in PixelOS_alioth-17.0-20261208;
+        # the commit is unchanged since 20261128 and the shipped .config is
+        # byte-identical, only the build timestamp differs.
         default: "https://github.com/PixelOS-Devices/android_kernel_xiaomi_sm8250/archive/cffc64d0d5616c2f3ac1389de308b4d5f2b3f0dc.tar.gz"
       jobs:
         description: "make -j value"
@@ -91,7 +93,7 @@ jobs:
           # Android 17 libbase reads exactly fstat(2)'s st_size, so the
           # appended KSU init.rc is only seen if newfstat reports it.
           patch -p1 -d kernel < patches/ksu-newfstat-hook.patch
-          # The stock 20261128 source already carries CAP_CHECKPOINT_RESTORE (40)
+          # The stock 20261208 source already carries CAP_CHECKPOINT_RESTORE (40)
           # and the matching SELinux classmap entry, so caps are not patched here.
           # Keep the 4.19 lru_size debug check from tainting the kernel.
           patch -p1 -d kernel < patches/memcg-lru-size-warn.patch
@@ -142,7 +144,7 @@ jobs:
           printf -- '-cip136' > localversion-cip
           printf -- '-st20' > localversion-st
           mkdir -p out
-          # Use the exact .config embedded in the shipped 20261128 boot.img.
+          # Use the exact .config embedded in the shipped 20261208 boot.img.
           # build.sh's chain (vendor/kona-perf_defconfig + the two xiaomi
           # fragments) does not reproduce it: the alioth fragment turns on
           # CONFIG_CRYPTO_LZ4HC=y, which the shipped kernel has disabled, and
@@ -168,7 +170,7 @@ jobs:
           export KBUILD_BUILD_VERSION=1
           export KBUILD_BUILD_USER=ci
           export KBUILD_BUILD_HOST=PixelOS-CI
-          export KBUILD_BUILD_TIMESTAMP='Sat Nov 28 14:22:56 CET 2026'
+          export KBUILD_BUILD_TIMESTAMP='Tue Dec 8 15:37:05 CET 2026'
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CC="ccache clang" CXX="ccache clang++" \
             -j"${{ inputs.jobs }}" Image
