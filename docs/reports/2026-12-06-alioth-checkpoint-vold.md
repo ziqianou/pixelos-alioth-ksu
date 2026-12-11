@@ -7,14 +7,23 @@
   (KernelSU-Next + SUSFS build; the checkpoint state is below the kernel)
 - **Related:** [A2DP/ADSP firmware report](2026-12-04-a2dp-adsp-firmware.md)
 
+> **Correction (2026-12-12):** `sb_status` is printed in hexadecimal
+> (`%lx`), not decimal. `0x401`/`0x481` therefore do **not** contain
+> `SBI_CP_DISABLED` (`0x100`). The reproducible space retention on the
+> 20261208 build was caused by a separate SUSFS `vfs_statx()`
+> path-reference leak, fixed in commit `dd55e7e` by always calling
+> `path_put()`. The fs_mgr/vold checkpoint state described below still
+> exists and can hold space on some boots; see README §5 for the current
+> split between the two issues.
+
 ## Summary
 
-After boot, `/data` is left with the f2fs in-memory flag
-`SBI_CP_DISABLED` set, but neither the mount options nor the on-disk
-checkpoint record `checkpoint=disable`:
+After boot, `/data` can be left with f2fs checkpointing disabled at mount,
+but neither the mount options nor the on-disk checkpoint record show
+`checkpoint=disable`:
 
 ```text
-sb_status = 401        # bit 8 = SBI_CP_DISABLED
+sb_status = 401        # hex; CP_DISABLED (0x100) is NOT set
 cp_status = 0x46       # no CP_DISABLED_FLAG (0x1000)
 /proc/mounts            # no checkpoint=disable
 ```
@@ -143,7 +152,7 @@ The bind succeeded (`/proc/mounts` shows the modified file on
 `post-fs-data` ran. Result after reboot:
 
 ```text
-sb_status = 481        # SBI_CP_DISABLED still set
+sb_status = 481        # hex; CP_DISABLED (0x100) is NOT set
 cp_status = 0x46
 free space: +130 MiB noise, not the ~3 GiB checkpoint
 ```

@@ -338,7 +338,38 @@ is itself detectable.
 Symptom: `df` does not grow after deleting files; `gc_urgent`, `fstrim` and
 `drop_caches` do not help; a reboot releases the space.
 
-Check the f2fs state:
+#### Fixed: SUSFS `vfs_statx()` path-reference leak
+
+On the 20261208 build the reproducible cause was a reference leak in the
+SUSFS integration: `vfs_statx()` called `path_put(&path)` only in the `#else`
+branch of `CONFIG_KSU_SUSFS_SUS_MOUNT`. Because `SUS_MOUNT=y`, every
+`stat`/`fstatat`/`statx` leaked a mount and dentry reference. The leaked
+dentry kept the unlinked f2fs inode alive, so its blocks were not reclaimed
+until reboot. It reproduced with both shell and root deletions, while the
+stock PixelOS kernel reclaimed the same 256 MiB immediately. The workflow
+`debug` input (`f2fs-inode-debug.patch`) showed a persistent dentry reference
+and no f2fs eviction. Fixed by always calling `path_put()` after the
+`#ifdef` (commit `dd55e7e`); shell and root 256 MiB deletions now reclaim
+immediately.
+
+#### Remaining: fs_mgr/vold checkpoint state
+
+A separate userspace checkpoint state still exists. `fs_mgr` mounts `/data`
+with `checkpoint=disable` when `vdc checkpoint needsCheckpoint` returns true,
+but `vold`'s `cp_prepareCheckpoint` does not always set `isCheckpointing`, and
+`cp_commitChanges` logs:
+
+```text
+Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
+```
+
+The kernel can then log `checkpoint=enable has some unwritten data`, and
+`f2fs_statfs()` keeps subtracting `sbi->unusable_block_count`; deleted blocks
+are held until the next checkpoint or reboot. This is not the path leak above,
+and the fix belongs in userspace (fstab/`fs_mgr`/`vold`, for example removing
+`checkpoint=fs` or waiting for a prepared checkpoint).
+
+Check the state:
 
 ```sh
 adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/sb_status'
@@ -346,50 +377,18 @@ adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/cp_status'
 adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
 ```
 
-`sb_status` is a bitmask; bit 8 is `SBI_CP_DISABLED`. For example, `405`
-(`0b110010101`) has it set. The abnormal case is that bit set while
-`/proc/mounts` has no `checkpoint=disable` and `cp_status` has no
-`CP_DISABLED_FLAG` (`0x1000`). Re-checked on the 20261208 build: `/data` still
-came up with `sb_status=481` / `cp_status=0x46` and no `checkpoint=disable`,
-and deleting a 256 MiB file as root did not return the space until the next
-reboot. `f2fs_statfs()` then subtracts
-`sbi->unusable_block_count`, so deleting blocks that were valid at the last
-checkpoint does not increase free space. The `unusable` sysfs value is a
+Both files print hexadecimal (`%lx`/`%x`). Read them as hex:
+`SBI_CP_DISABLED` is `0x100`, so `0x401`/`0x481` do **not** have it set. The
+abnormal case is `0x100` set while `/proc/mounts` has no
+`checkpoint=disable` and `cp_status` has no `CP_DISABLED_FLAG` (`0x1000`).
+When `checkpoint=disable` is not set, the `unusable` sysfs value is a
 different, computed estimate; shrinking it with GC does not change statfs.
 
-The cause can be a failed `f2fs_disable_checkpoint()`: it sets
-`SBI_CP_DISABLED` before writing the `CP_PAUSE` checkpoint, and the old code
-returns with the flag still set if that write fails. `f2fs_remount()` restores
-the mount options but not the flag.
-
-`patches/f2fs-clear-cp-disabled-on-failure.patch` clears the flag and the
-unusable counter on the failure path, and re-enables checkpointing on a
-remount when the mount options say it should be enabled. With an unpatched
-kernel the only fix is a reboot (or a remount that re-enables checkpointing);
-`gc_urgent`, `fstrim` and `drop_caches` cannot reclaim blocks held by this
-state.
-
-A second state has been observed on this ROM: `fs_mgr` adds
-`checkpoint=disable` because `vdc checkpoint needsCheckpoint` returns true,
-but `vold`'s `cp_prepareCheckpoint` does not set `isCheckpointing`, and
-`cp_commitChanges` logs:
-
-```text
-Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
-```
-
-The kernel is left checkpoint-disabled without an active `vold` checkpoint,
-so the space is held until the next reboot. This is an `fs_mgr`/`vold` state
-mismatch, not the kernel failure path above; the kernel patch cannot safely
-override it. The fix belongs in userspace (fstab/`fs_mgr`/`vold`), for
-example removing `checkpoint=fs` from the fstab or making `fs_mgr` wait for
-a successfully prepared checkpoint.
-
-A separate dentry-reference issue has also been observed for root-shell
-deletions. Debug logs show extra dentry references for `rm`; 0-byte files
-deleted with `unlink`/`find -delete` evicted in testing, but a 64 MiB data
-file did not, so this is not a complete workaround yet. The workflow `debug`
-input builds the diagnostic kernel.
+`patches/f2fs-clear-cp-disabled-on-failure.patch` clears
+`SBI_CP_DISABLED` and the unusable counter on the failure path, and
+re-enables checkpointing on a remount when the mount options say it should be
+enabled. With an unpatched kernel the only fix for that failure state is a
+reboot (or a remount that re-enables checkpointing).
 
 Full investigation and developer report:
 [`docs/reports/2026-12-06-alioth-checkpoint-vold.md`](docs/reports/2026-12-06-alioth-checkpoint-vold.md).

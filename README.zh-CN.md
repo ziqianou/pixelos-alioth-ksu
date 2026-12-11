@@ -316,7 +316,36 @@ init 是否走 locked/AVB 校验流程；太早设置会卡在第一屏。请在
 症状：删除文件后 `df` 不增长；`gc_urgent`、`fstrim`、`drop_caches` 都没用；
 重启后空间才回来。
 
-先检查 f2fs 状态：
+#### 已修复：SUSFS `vfs_statx()` 路径引用泄漏
+
+20261208 上可稳定复现的根因是 SUSFS 集成里的引用泄漏：`vfs_statx()` 只在
+`CONFIG_KSU_SUSFS_SUS_MOUNT` 的 `#else` 分支调用 `path_put(&path)`。
+`SUS_MOUNT=y` 时，每次 `stat`/`fstatat`/`statx` 都会泄漏一个 mount + dentry
+引用；泄漏的 dentry 让已 unlink 的 f2fs inode 无法 evict，块一直占着直到
+重启。shell 和 root 删除都能复现，而 stock PixelOS 内核会立即回收同样的
+256 MiB。workflow 的 `debug` 输入（`f2fs-inode-debug.patch`）显示了持久的
+dentry 引用且没有 f2fs evict。修复方式是在 `#ifdef` 之后始终调用
+`path_put()`（commit `dd55e7e`）；现在 shell 和 root 删除 256 MiB 都会立即
+回收。
+
+#### 仍存在：fs_mgr/vold checkpoint 状态
+
+另外还有一个独立的用户空间 checkpoint 状态：`fs_mgr` 因为
+`vdc checkpoint needsCheckpoint` 返回 true 而给 `/data` 加上
+`checkpoint=disable`，但 `vold` 的 `cp_prepareCheckpoint` 并不总是把
+`isCheckpointing` 置为 true，随后 `cp_commitChanges` 打印：
+
+```text
+Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
+```
+
+内核可能接着打印 `checkpoint=enable has some unwritten data`，
+`f2fs_statfs()` 会继续减去 `sbi->unusable_block_count`，删除的块要等到下次
+checkpoint 或重启才释放。这不是上面的路径泄漏，修复应在用户空间
+（fstab/`fs_mgr`/`vold`，例如去掉 `checkpoint=fs` 或等待 checkpoint
+成功 prepare）。
+
+检查状态：
 
 ```sh
 adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/sb_status'
@@ -324,44 +353,17 @@ adb shell su -c 'cat /sys/fs/f2fs/dm-45/stat/cp_status'
 adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
 ```
 
-`sb_status` 是位掩码，bit 8 是 `SBI_CP_DISABLED`，例如 `405`
-（`0b110010101`）就置了这个位。异常状态是：该位已置，但 `/proc/mounts`
-里没有 `checkpoint=disable`，`cp_status` 里也没有 `CP_DISABLED_FLAG`
-（`0x1000`）。在 20261208 上复测：`/data` 启动后仍是 `sb_status=481` /
-`cp_status=0x46`，`/proc/mounts` 里没有 `checkpoint=disable`；root 删除
-256 MiB 文件后空间直到重启才释放。此时 `f2fs_statfs()` 会继续减去
-`sbi->unusable_block_count`，所以删除上次 checkpoint 时仍有效的块不会
-增加可用空间。sysfs 的 `unusable` 是另一套估算值，GC 把它降下去不会改变
-statfs。
+两个文件都是十六进制输出（`%lx`/`%x`）。按十六进制读：
+`SBI_CP_DISABLED` 是 `0x100`，所以 `0x401`/`0x481` **没有**置这个位。
+异常状态是 `0x100` 已置，但 `/proc/mounts` 里没有 `checkpoint=disable`，
+`cp_status` 里也没有 `CP_DISABLED_FLAG`（`0x1000`）。未启用
+`checkpoint=disable` 时，`unusable` 是另一套计算出来的估算值；GC 把它降下去
+不会改变 statfs。
 
-根因可能是 `f2fs_disable_checkpoint()` 在写 `CP_PAUSE` checkpoint 之前就
-设置了 `SBI_CP_DISABLED`；旧代码在写失败后直接返回，标志留在内存里。
-`f2fs_remount()` 只恢复挂载参数，没有清这个标志。
-
-`patches/f2fs-clear-cp-disabled-on-failure.patch` 会在失败路径清掉标志和
-unusable 计数，并在 remount 时如果挂载参数表示 checkpoint 应该开启，就重新
-开启。未打补丁的内核只能重启（或做一次重新开启 checkpoint 的 remount）；
-`gc_urgent`、`fstrim`、`drop_caches` 都回收不了这部分空间。
-
-这个 ROM 上还观察到第二种状态：`fs_mgr` 因为
-`vdc checkpoint needsCheckpoint` 返回 true 而给挂载参数加上
-`checkpoint=disable`，但 `vold` 的 `cp_prepareCheckpoint` 并没有把
-`isCheckpointing` 置为 true，随后 `cp_commitChanges` 打印：
-
-```text
-Checkpoint: NOT COMMITTING CHECKPOINT BECAUSE isCheckpointing == false
-```
-
-于是内核停在 checkpoint-disabled 状态，但 `vold` 认为没有活动 checkpoint；
-空间要等到下次重启才释放。这是 `fs_mgr`/`vold` 的状态不一致，不是上面的
-内核失败路径，内核补丁无法安全覆盖。修复应在用户空间（fstab/`fs_mgr`/
-`vold`），例如从 fstab 去掉 `checkpoint=fs`，或让 `fs_mgr` 等到 checkpoint
-成功 prepare 后再加 `checkpoint=disable`。
-
-另外还有一个独立的 dentry 引用问题：root shell 用 `rm` 删除时，调试日志
-显示 dentry 多出引用；0 字节文件用 `unlink`/`find -delete` 删除可以 evict，
-但 64 MiB 数据文件仍没有回收，所以这还不是完整的 workaround。workflow 的
-`debug` 输入可构建诊断内核。
+`patches/f2fs-clear-cp-disabled-on-failure.patch` 会在失败路径清掉
+`SBI_CP_DISABLED` 和 unusable 计数，并在 remount 时如果挂载参数表示
+checkpoint 应该开启，就重新开启。未打补丁的内核只能重启（或做一次重新开启
+checkpoint 的 remount）来恢复这个失败状态。
 
 完整调查与给开发者的报告：
 [`docs/reports/2026-12-06-alioth-checkpoint-vold.md`](docs/reports/2026-12-06-alioth-checkpoint-vold.md)。
