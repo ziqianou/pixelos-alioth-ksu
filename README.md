@@ -221,8 +221,11 @@ patch only contains the `#ifdef` checks, so without the Kconfig entry
    fastboot reboot
    ```
 
-OTA updates replace the `boot` partition but do not touch the `modem` firmware
-or `/data`, so device firmware fixes and user data survive.
+OTA updates replace the `boot` partition and switch slots, but do not touch
+the `modem` firmware or `/data`, so user data survives. The `modem` partition
+is **per-slot**, however: re-check the ADSP hash after a slot switch (see
+"A2DP silence" below) and reapply the firmware fix to the new active slot if
+needed.
 
 ## Repository layout
 
@@ -287,12 +290,18 @@ OTA payload. Older MIUI/HyperOS firmware (2023-06) contains a buggy ADSP
 build; the 2024-05 build from HyperOS `OS1.0.6.0.TKHEUXM` fixes it.
 
 Only the ADSP files need to be replaced; leave `modem.b*` and the baseband
-untouched. With the ADSP files on the host:
+untouched. The `modem` partition is **per-slot** (`modem_a` / `modem_b`), and
+`/vendor/firmware_mnt` is always the active slot's copy. After an OTA switches
+slots, the newly active slot can still have the old 2023-06 files even when the
+other slot was already fixed; check the hash again and reapply to the active
+slot if necessary. With the ADSP files on the host:
 
 ```sh
 adb push adsp_new/. /data/local/tmp/adsp_new/
 adb shell su -c 'mount -o remount,rw /vendor/firmware_mnt'
 adb shell su -c 'cp /data/local/tmp/adsp_new/adsp.* /vendor/firmware_mnt/image/ && sync'
+adb shell su -c 'sha256sum /vendor/firmware_mnt/image/adsp.b11'   # 68de5983…
+adb shell su -c 'mount -o remount,ro /vendor/firmware_mnt'
 adb reboot
 ```
 
@@ -340,7 +349,10 @@ adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
 `sb_status` is a bitmask; bit 8 is `SBI_CP_DISABLED`. For example, `405`
 (`0b110010101`) has it set. The abnormal case is that bit set while
 `/proc/mounts` has no `checkpoint=disable` and `cp_status` has no
-`CP_DISABLED_FLAG` (`0x1000`). `f2fs_statfs()` then subtracts
+`CP_DISABLED_FLAG` (`0x1000`). Re-checked on the 20261208 build: `/data` still
+came up with `sb_status=481` / `cp_status=0x46` and no `checkpoint=disable`,
+and deleting a 256 MiB file as root did not return the space until the next
+reboot. `f2fs_statfs()` then subtracts
 `sbi->unusable_block_count`, so deleting blocks that were valid at the last
 checkpoint does not increase free space. The `unusable` sysfs value is a
 different, computed estimate; shrinking it with GC does not change statfs.

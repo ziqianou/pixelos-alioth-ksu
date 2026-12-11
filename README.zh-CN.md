@@ -208,8 +208,9 @@ patch 里只有 `#ifdef` 检查，没有这个 Kconfig 项时 `olddefconfig` 会
    fastboot reboot
    ```
 
-OTA 会替换 `boot` 分区，但不会动 `modem` 固件和 `/data`，所以设备固件
-修复和用户数据都会保留。
+OTA 会替换 `boot` 分区并切换槽位，但不会动 `modem` 固件和 `/data`，所以
+用户数据会保留。不过 `modem` 分区是**按槽独立**的：切换槽位后要重新检查
+ADSP hash（见下文“A2DP 无声”），需要时把固件修复写到新的当前槽。
 
 ## 仓库结构
 
@@ -271,12 +272,17 @@ adsp subsystem failure reason:
 （2023-06）带的 ADSP 有 bug；换成 HyperOS `OS1.0.6.0.TKHEUXM` 里的
 2024-05 版本后恢复正常。
 
-只需要替换 ADSP 文件，`modem.b*` 和基带保持不动。ADSP 文件在电脑上时：
+只需要替换 ADSP 文件，`modem.b*` 和基带保持不动。`modem` 分区是**按槽
+独立**的（`modem_a` / `modem_b`），`/vendor/firmware_mnt` 始终是当前槽
+的那一份。OTA 切换槽位后，新槽可能仍是 2023-06 旧 ADSP，即使另一个槽已经
+修过；每次切换后都要检查 hash，必要时对当前槽重新写入。ADSP 文件在电脑上时：
 
 ```sh
 adb push adsp_new/. /data/local/tmp/adsp_new/
 adb shell su -c 'mount -o remount,rw /vendor/firmware_mnt'
 adb shell su -c 'cp /data/local/tmp/adsp_new/adsp.* /vendor/firmware_mnt/image/ && sync'
+adb shell su -c 'sha256sum /vendor/firmware_mnt/image/adsp.b11'   # 68de5983…
+adb shell su -c 'mount -o remount,ro /vendor/firmware_mnt'
 adb reboot
 ```
 
@@ -321,7 +327,9 @@ adb shell su -c 'cat /sys/fs/f2fs/dm-45/unusable'
 `sb_status` 是位掩码，bit 8 是 `SBI_CP_DISABLED`，例如 `405`
 （`0b110010101`）就置了这个位。异常状态是：该位已置，但 `/proc/mounts`
 里没有 `checkpoint=disable`，`cp_status` 里也没有 `CP_DISABLED_FLAG`
-（`0x1000`）。此时 `f2fs_statfs()` 会继续减去
+（`0x1000`）。在 20261208 上复测：`/data` 启动后仍是 `sb_status=481` /
+`cp_status=0x46`，`/proc/mounts` 里没有 `checkpoint=disable`；root 删除
+256 MiB 文件后空间直到重启才释放。此时 `f2fs_statfs()` 会继续减去
 `sbi->unusable_block_count`，所以删除上次 checkpoint 时仍有效的块不会
 增加可用空间。sysfs 的 `unusable` 是另一套估算值，GC 把它降下去不会改变
 statfs。
