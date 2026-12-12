@@ -368,6 +368,25 @@ checkpoint 的 remount）来恢复这个失败状态。
 完整调查与给开发者的报告：
 [`docs/reports/2026-12-06-alioth-checkpoint-vold.md`](docs/reports/2026-12-06-alioth-checkpoint-vold.md)。
 
+### 6. SUS_PATH 查找导致 dentry LRU 链表损坏（已修复）
+
+SUSFS 的 `walk_component()` hook 在 `lookup_fast()` 赋值之前读取了
+`path.dentry`。`lookup_fast()` 丢弃 SUS path dentry 时返回 0，但没有写入
+`path`；栈上残留的非 NULL 值会跳过 `lookup_slow()`，随后野指针进入
+`follow_managed()`/`dput()`，破坏 dentry LRU 链表：
+
+```text
+list_del corruption...
+kernel BUG at lib/list_debug.c:61
+__dentry_kill -> dentry_kill -> dput -> path_openat -> do_sys_open
+```
+
+修复：把 `walk_component()` 的局部 path 初始化为
+`{ .dentry = NULL, .mnt = NULL }`（commit `fbeb4e1`），
+`lookup_fast()` 没返回 dentry 时会走 slow lookup。已用 `/system`、
+`/vendor`、`/product`、`/data/app` 和 GMS 数据路径反复压测，未再复现
+panic。
+
 ## 排障
 
 ### 无限重启 / 槽位不可启动

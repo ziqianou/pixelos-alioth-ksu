@@ -393,6 +393,26 @@ reboot (or a remount that re-enables checkpointing).
 Full investigation and developer report:
 [`docs/reports/2026-12-06-alioth-checkpoint-vold.md`](docs/reports/2026-12-06-alioth-checkpoint-vold.md).
 
+### 6. Dentry LRU corruption on SUS_PATH lookup (fixed)
+
+The SUSFS `walk_component()` hook read `path.dentry` before `lookup_fast()`
+had set it. When `lookup_fast()` discarded a SUS path dentry it returned 0
+without storing anything in `path`; a stale non-NULL stack value then skipped
+`lookup_slow()`, and the bogus path reached `follow_managed()`/`dput()`,
+corrupting the dentry LRU list:
+
+```text
+list_del corruption...
+kernel BUG at lib/list_debug.c:61
+__dentry_kill -> dentry_kill -> dput -> path_openat -> do_sys_open
+```
+
+Fixed by initializing the local path in `walk_component()` to
+`{ .dentry = NULL, .mnt = NULL }` (commit `fbeb4e1`), so the slow lookup runs
+when `lookup_fast()` returns without a dentry. Stress-tested with repeated
+`/system`, `/vendor`, `/product`, `/data/app` and GMS data lookups; the panic
+did not reproduce.
+
 ## Troubleshooting
 
 ### Boot loop or unbootable slot
