@@ -23,6 +23,10 @@ on:
         description: "Apply temporary f2fs inode-reference diagnostics"
         type: boolean
         default: false
+      susfs_dput_debug:
+        description: "Apply temporary terminate_walk dput diagnostics"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -119,6 +123,10 @@ jobs:
       - name: Apply f2fs inode debug diagnostics
         if: inputs.debug
         run: patch -p1 -d kernel < patches/f2fs-inode-debug.patch
+
+      - name: Apply SUSFS dput debug diagnostics
+        if: inputs.susfs_dput_debug
+        run: patch -p1 -d kernel < patches/susfs-dput-debug.patch
 
       - name: Restore ccache
         uses: actions/cache@v4

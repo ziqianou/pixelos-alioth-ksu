@@ -1,0 +1,40 @@
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -601,10 +601,36 @@
+ 	drop_links(nd);
+ 	if (!(nd->flags & LOOKUP_RCU)) {
+ 		int i;
++		if (nd->path.dentry && nd->path.dentry->d_lockref.count <= 0)
++			pr_err("SUSFS_DBG terminate_walk nd->path dentry=%p name=%s parent=%s count=%d last=%s flags=0x%x depth=%d\n",
++			       nd->path.dentry,
++			       nd->path.dentry->d_name.name ? (const char *)nd->path.dentry->d_name.name : "?",
++			       nd->path.dentry->d_parent && nd->path.dentry->d_parent->d_name.name ? (const char *)nd->path.dentry->d_parent->d_name.name : "?",
++			       nd->path.dentry->d_lockref.count,
++			       nd->last.name ? (const char *)nd->last.name : "?",
++			       nd->flags, nd->depth);
+ 		path_put(&nd->path);
+-		for (i = 0; i < nd->depth; i++)
++		for (i = 0; i < nd->depth; i++) {
++			if (nd->stack[i].link.dentry && nd->stack[i].link.dentry->d_lockref.count <= 0)
++				pr_err("SUSFS_DBG terminate_walk stack[%d] dentry=%p name=%s parent=%s count=%d last=%s flags=0x%x\n",
++				       i,
++				       nd->stack[i].link.dentry,
++				       nd->stack[i].link.dentry->d_name.name ? (const char *)nd->stack[i].link.dentry->d_name.name : "?",
++				       nd->stack[i].link.dentry->d_parent && nd->stack[i].link.dentry->d_parent->d_name.name ? (const char *)nd->stack[i].link.dentry->d_parent->d_name.name : "?",
++				       nd->stack[i].link.dentry->d_lockref.count,
++				       nd->last.name ? (const char *)nd->last.name : "?",
++				       nd->flags);
+ 			path_put(&nd->stack[i].link);
++		}
+ 		if (nd->root.mnt && !(nd->flags & LOOKUP_ROOT)) {
++			if (nd->root.dentry && nd->root.dentry->d_lockref.count <= 0)
++				pr_err("SUSFS_DBG terminate_walk nd->root dentry=%p name=%s parent=%s count=%d last=%s flags=0x%x\n",
++				       nd->root.dentry,
++				       nd->root.dentry->d_name.name ? (const char *)nd->root.dentry->d_name.name : "?",
++				       nd->root.dentry->d_parent && nd->root.dentry->d_parent->d_name.name ? (const char *)nd->root.dentry->d_parent->d_name.name : "?",
++				       nd->root.dentry->d_lockref.count,
++				       nd->last.name ? (const char *)nd->last.name : "?",
++				       nd->flags);
+ 			path_put(&nd->root);
+ 			nd->root.mnt = NULL;
+ 		}
