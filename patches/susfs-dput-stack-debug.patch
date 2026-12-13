@@ -1,0 +1,28 @@
+--- a/fs/dcache.c
++++ b/fs/dcache.c
+@@ -15,6 +15,7 @@
+  */
+ 
+ #include <linux/ratelimit.h>
++#include <linux/sched/debug.h>
+ #include <linux/string.h>
+ #include <linux/mm.h>
+ #include <linux/fs.h>
+@@ -830,6 +831,17 @@
+ 	while (dentry) {
+ 		might_sleep();
+ 
++		if (dentry->d_name.name &&
++		    (!strncmp((const char *)dentry->d_name.name, ".biz_sign", 9) ||
++		     !strncmp((const char *)dentry->d_name.name, ".pri_cir", 8))) {
++			pr_err("SUSFS_DBG dput dentry=%px name=%s parent=%s count=%d flags=0x%x\n",
++			       dentry,
++			       (const char *)dentry->d_name.name,
++			       dentry->d_parent && dentry->d_parent->d_name.name ? (const char *)dentry->d_parent->d_name.name : "?",
++			       dentry->d_lockref.count, dentry->d_flags);
++			dump_stack();
++		}
++
+ 		rcu_read_lock();
+ 		if (likely(fast_dput(dentry))) {
+ 			rcu_read_unlock();
