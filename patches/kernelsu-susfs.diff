@@ -966,11 +966,11 @@ index ea9e472179d7..f17b9996d796 100644
  		error = atomic_open(nd, dentry, path, file, op, open_flag,
  				    mode);
 -		if (unlikely(error == -ENOENT) && create_error)
-+		if (unlikely(error == -ENOENT) && create_error){
++		if (unlikely(error == -ENOENT) && create_error) {
  			error = create_error;
 -		return error;
-+			return error;
 +		}
++		return error;
  	}
  
  no_open:

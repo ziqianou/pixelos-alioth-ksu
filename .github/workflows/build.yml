@@ -94,12 +94,11 @@ jobs:
           # none of it: this adds fs/susfs.c, include/linux/susfs*.h and the
           # ksu_handle_* hooks (execve/open/stat/faccessat/reboot/...).
           patch -p1 -d kernel < patches/kernelsu-susfs.diff
-          # The LineageOS 4.19 tree's lookup_open() is missing upstream's
-          # unconditional return after atomic_open(). On -ENOENT it continues
-          # with a dentry atomic_open() already dput(), which later shows up as
-          # a dput WARN in terminate_walk (tainted=512) on Alipay's
-          # .biz_sign*/ directory opens.
-          patch -p1 -d kernel < patches/atomic-open-return-fix.patch
+          # NOTE: kernelsu-susfs.diff must keep lookup_open()'s unconditional
+          # return after atomic_open(). Moving it into the -ENOENT branch lets
+          # lookup_open() reuse a dentry atomic_open() already dput(), which
+          # shows up as a dput WARN in terminate_walk (tainted=512) on
+          # Alipay's .biz_sign*/ directory opens.
           # Android 17 libbase reads exactly fstat(2)'s st_size, so the
           # appended KSU init.rc is only seen if newfstat reports it.
           patch -p1 -d kernel < patches/ksu-newfstat-hook.patch
