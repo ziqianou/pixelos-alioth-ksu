@@ -439,6 +439,27 @@ Check that the patches still apply, and that the `kernel.release` assertion in
 the workflow matches the new `CONFIG_LOCALVERSION`. If the new shipped config
 contains new options, refresh `config/device.config` from the new `boot.img`.
 
+### Duplicate module daemons / `system_server` crash
+
+If `lspd` or `zn-daemon` appears twice (the second copy has `ppid=1`) and
+LSPosed logs `DeadObjectException` / `map::at: key not found` during boot,
+check `/data/adb/service.d` before blaming the kernel or LSPosed. A script
+such as `00-ksu-services.sh` that runs
+
+```sh
+setsid sh /data/adb/modules/zygisk_lsposed/service.sh
+```
+
+duplicates the start that KernelSU's `on_services` already performs; two
+daemons race and `system_server` can abort. Remove the duplicate `setsid`
+lines and reboot. Do not add a lock to the module's `service.sh`: on this
+ROM the second invocation can be the one with the usable environment, and
+blocking it can leave no `lspd` at all.
+
+HMA-OSS entering `Sick mode - Disabled hooks` means another HMA/HMAL package
+is still installed; uninstall the old package and reboot. Play Integrity
+verdicts and keyboxes are outside this repository's scope.
+
 ## Scope
 
 This repository only builds the kernel and its boot image. Root-manager

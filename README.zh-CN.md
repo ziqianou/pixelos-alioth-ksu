@@ -413,6 +413,25 @@ fastboot reboot
 `CONFIG_LOCALVERSION` 匹配。如果新 shipped 配置多了选项，从新 `boot.img`
 重新生成 `config/device.config`。
 
+### 重复模块 daemon / `system_server` 崩溃
+
+如果 `lspd` 或 `zn-daemon` 出现两份（第二个 `ppid=1`），并且 LSPosed 在开机
+时报 `DeadObjectException` / `map::at: key not found`，先检查
+`/data/adb/service.d`，不要先怀疑内核或 LSPosed。类似
+`00-ksu-services.sh` 的脚本如果执行
+
+```sh
+setsid sh /data/adb/modules/zygisk_lsposed/service.sh
+```
+
+会和 KernelSU `on_services` 的启动重复，两个 daemon 竞争导致
+`system_server` abort。删掉重复的 `setsid` 行并重启。不要在模块的
+`service.sh` 里加锁：这个 ROM 上第二次执行可能才是环境可用的那次，挡住它
+会导致完全没有 `lspd`。
+
+HMA-OSS 显示 `Sick mode - Disabled hooks` 表示还装着旧 HMA/HMAL，卸载旧包
+后重启即可。Play Integrity 和 keybox 不在本仓库范围内。
+
 ## 范围
 
 本仓库只负责构建内核和 boot 镜像。Root 管理器模块、Play Integrity/keybox
