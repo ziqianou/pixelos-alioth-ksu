@@ -1,0 +1,52 @@
+--- a/fs/proc/cmdline.c
++++ b/fs/proc/cmdline.c
+@@ -2,7 +2,9 @@
+ #include <linux/fs.h>
+ #include <linux/init.h>
+ #include <linux/proc_fs.h>
++#include <linux/sched.h>
+ #include <linux/seq_file.h>
++#include <linux/string.h>
+ 
+ #ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+ extern int susfs_spoof_cmdline_or_bootconfig(struct seq_file *m);
+@@ -16,7 +18,38 @@
+ 		return 0;
+ 	}
+ #endif
+-	seq_puts(m, saved_command_line);
++	/*
++	 * Android init (PID 1) must see the real verifiedbootstate: reporting
++	 * green during first-stage mount makes init abort and the kernel panic
++	 * with "Attempted to kill init".  For every other process, report
++	 * green so userspace sees /proc/cmdline consistent with the
++	 * ro.boot.verifiedbootstate value set by the boot-state hooks.
++	 * saved_command_line itself is left untouched.
++	 */
++	if (is_global_init(current)) {
++		seq_puts(m, saved_command_line);
++	} else {
++		static const char orange[] = "androidboot.verifiedbootstate=orange";
++		static const char green[] = "androidboot.verifiedbootstate=green";
++		const char *cmdline = saved_command_line;
++		const char *p;
++
++		while ((p = strstr(cmdline, orange)) != NULL) {
++			if ((p == cmdline || p[-1] == ' ' || p[-1] == '\t') &&
++			    (p[sizeof(orange) - 1] == '\0' ||
++			     p[sizeof(orange) - 1] == ' ' ||
++			     p[sizeof(orange) - 1] == '\t')) {
++				seq_write(m, cmdline, p - cmdline);
++				seq_puts(m, green);
++				cmdline = p + sizeof(orange) - 1;
++			} else {
++				seq_write(m, cmdline,
++					  p - cmdline + sizeof(orange) - 1);
++				cmdline = p + sizeof(orange) - 1;
++			}
++		}
++		seq_puts(m, cmdline);
++	}
+ 	seq_putc(m, '\n');
+ 	return 0;
+ }

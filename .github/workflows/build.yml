@@ -124,6 +124,11 @@ jobs:
           # unusable_block_count until reboot.  Clear the stale state on
           # failure and recover it on remount.
           patch -p1 -d kernel < patches/f2fs-clear-cp-disabled-on-failure.patch
+          # Report verifiedbootstate green from /proc/cmdline for processes
+          # other than PID 1.  Android init must keep seeing the real orange
+          # value during first-stage mounts; apps/shell then see a cmdline
+          # consistent with the boot-state properties set after boot.
+          patch -p1 -d kernel < patches/cmdline-verifiedbootstate-green.patch
 
       - name: Apply f2fs inode debug diagnostics
         if: inputs.debug
